@@ -119,68 +119,184 @@ window.BIWA_SERVICES = (() => {
 
     throw new Error('AI API belum dikonfigurasi. Buka Settings untuk mengisi Endpoint Backend AI atau Gemini API Key.');
   }
+  
+// Parser Lokal BIWACADEMY - Mendukung format kuis pengguna
+function parseNumberedQuestionsLocally(rawText) {
+  const text = String(rawText || '')
+    .replace(/\r/g, '')
+    .replace(/\u00a0/g, ' ');
 
-  // Parser Lokal Cerdas untuk soal bernomor jika user hanya paste soal jadi tanpa AI key
-  function parseNumberedQuestionsLocally(rawText) {
-    const blocks = rawText
-      .replace(/\r/g, '')
-      .split(/\n(?=\d+[\.\)]\s+)/g)
-      .map((b) => b.trim())
-      .filter((b) => /^\d+[\.\)]\s+/.test(b));
+  // Temukan awal setiap soal, termasuk format **1.**
+  const starts = [];
+  const startRegex = /^\s*(?:\*\*)?(\d{1,3})[.)]\s+/gm;
+  let match;
 
-    const parsed = [];
-    for (const block of blocks) {
-      const lines = block.split('\n').map((l) => l.trim()).filter(Boolean);
-      const qLine = lines[0].replace(/^\d+[\.\)]\s+/, '');
-      const opts = [];
-      let answerLetter = null;
-      let explain = '';
-      let isTF = false;
+  while ((match = startRegex.exec(text)) !== null) {
+    starts.push(match.index);
+  }
 
-      for (let i = 1; i < lines.length; i++) {
-        const l = lines[i];
-        const optMatch = l.match(/^([A-Ea-e])[\.\)]\s+(.+)$/);
-        const ansMatch = l.match(/^(?:kunci|jawaban|answer)\s*[:\-]\s*(.+)$/i);
-        const expMatch = l.match(/^(?:pembahasan|explanation|penjelasan)\s*[:\-]\s*(.+)$/i);
-        if (optMatch) {
-          opts.push(optMatch[2].trim());
-        } else if (ansMatch) {
-          const val = ansMatch[1].trim();
-          if (/^[A-Ea-e]$/.test(val)) answerLetter = val.toUpperCase();
-          else if (/^(true|benar)$/i.test(val)) { isTF = true; answerLetter = 'A'; }
-          else if (/^(false|salah)$/i.test(val)) { isTF = true; answerLetter = 'B'; }
-        } else if (expMatch) {
-          explain = expMatch[1].trim();
-        } else if (opts.length === 0) {
-          // kelanjutan pertanyaan
+  const parsed = [];
+
+  for (let i = 0; i < starts.length; i++) {
+    let end = i + 1 < starts.length ? starts[i + 1] : text.length;
+    let block = text.slice(starts[i], end);
+
+    // Jangan memasukkan judul atau rekap kelompok berikutnya
+    block = block.split(/^\s*#{1,6}\s+/m)[0].trim();
+
+    const lines = block
+      .split('\n')
+      .map(line => line.trim())
+      .filter(Boolean);
+
+    if (!lines.length) continue;
+
+    // Bersihkan nomor dan format Markdown
+    let question = lines[0]
+      .replace(/^\*{0,2}\d{1,3}[.)]\s*/, '')
+      .replace(/\*{2}$/g, '')
+      .trim();
+
+    const options = [];
+    let selectedIndex = -1;
+    let answerIndex = -1;
+    let explanation = '';
+    let needsVerification = true;
+
+    const cleanOption = value => value
+      .replace(/←\s*jawabanmu/gi, '')
+      .replace(/(?:\s*[✅❌⚠️])+$/g, '')
+      .replace(/\*\*/g, '')
+      .trim();
+
+    // Deteksi opsi pilihan ganda
+    for (const line of lines.slice(1)) {
+      const parts = line.split(/\s+\|\s+(?=[a-e][.)]\s)/i);
+
+      for (const part of parts) {
+        const optionMatch = part.match(
+          /^[-•]?\s*([a-e])[.)]\s+(.+)$/i
+        );
+
+        if (!optionMatch) continue;
+
+        const letter = optionMatch[1].toUpperCase();
+        const value = optionMatch[2];
+
+        const index = letter.charCodeAt(0) - 65;
+        options[index] = cleanOption(value);
+
+        if (/←\s*jawabanmu/i.test(value)) {
+          selectedIndex = index;
+
+          if (/❌/.test(value)) {
+            needsVerification = true;
+          } else if (/✅/.test(value)) {
+            answerIndex = index;
+            needsVerification = false;
+          }
         }
       }
-
-      if (opts.length >= 2) {
-        const idx = answerLetter ? Math.max(0, 'ABCDE'.indexOf(answerLetter)) : 0;
-        parsed.push({
-          id: 'ai-' + Math.random().toString(36).slice(2, 9),
-          type: opts.length === 2 && /^(true|benar)$/i.test(opts[0]) ? 'tf' : 'mcq',
-          question: qLine,
-          options: opts,
-          answerIndex: idx < opts.length ? idx : 0,
-          explanation: explain || (answerLetter ? 'Kunci diambil dari teks sumber.' : 'Perlu verifikasi kunci jawaban.'),
-          needsVerification: !answerLetter
-        });
-      } else if (isTF) {
-        parsed.push({
-          id: 'ai-' + Math.random().toString(36).slice(2, 9),
-          type: 'tf',
-          question: qLine,
-          options: ['True', 'False'],
-          answerIndex: answerLetter === 'B' ? 1 : 0,
-          explanation: explain || 'Kunci diambil dari teks sumber.',
-          needsVerification: !answerLetter
-        });
-      }
     }
-    return parsed;
+
+    // Hapus slot opsi kosong
+    const validOptions = options.filter(Boolean);
+
+    // Deteksi jawaban True / False
+    const answerMatch = block.match(
+      /Jawabanmu\s*:\s*(True|False|Benar|Salah)\s*([✅❌⚠️])?/i
+    );
+
+    const correctionMatch = block.match(
+      /Seharusnya\s*\*{0,2}(True|False|Benar|Salah)\*{0,2}/i
+    );
+
+    const explicitKeyMatch = block.match(
+      /Kunci(?:\s*Jawaban)?\s*:\s*(True|False|Benar|Salah)/i
+    );
+
+    const isTF =
+      /True\s*\/\s*False/i.test(block) ||
+      /Jawabanmu\s*:\s*(True|False|Benar|Salah)/i.test(block) ||
+      /[ab][.)]\s*(Benar|Salah)\b/i.test(block);
+
+    if (isTF && validOptions.length === 0) {
+      const answer = correctionMatch?.[1] ||
+        explicitKeyMatch?.[1] ||
+        answerMatch?.[1];
+
+      const answerMark = answerMatch?.[2];
+
+      const correct =
+        answer && /^(true|benar)$/i.test(answer) ? 0 :
+        answer && /^(false|salah)$/i.test(answer) ? 1 : -1;
+
+      if (correct >= 0 && (
+        correctionMatch ||
+        explicitKeyMatch ||
+        answerMark === '✅'
+      )) {
+        answerIndex = correct;
+        needsVerification = false;
+      }
+
+      if (!question) continue;
+
+      parsed.push({
+        id: 'ai-' + Math.random().toString(36).slice(2, 9),
+        type: 'tf',
+        question,
+        options: ['True', 'False'],
+        answerIndex: answerIndex >= 0 ? answerIndex : 0,
+        explanation: correctionMatch
+          ? 'Kunci jawaban dikoreksi berdasarkan teks sumber.'
+          : 'Jawaban diambil dari teks sumber.',
+        needsVerification
+      });
+
+      continue;
+    }
+
+    // Deteksi kunci pilihan ganda yang ditulis terpisah
+    const keyLetter = block.match(
+      /Kunci(?:\s*Jawaban)?\s*:\s*([A-E])/i
+    );
+
+    if (keyLetter && validOptions.length >= 2) {
+      answerIndex = keyLetter[1].toUpperCase().charCodeAt(0) - 65;
+      needsVerification = answerIndex >= validOptions.length;
+    }
+
+    if (validOptions.length >= 2) {
+      if (answerIndex < 0 && selectedIndex >= 0 &&
+          !needsVerification) {
+        answerIndex = selectedIndex;
+      }
+
+      const expMatch = block.match(
+        /(?:Pembahasan|Penjelasan|Explanation)\s*:\s*(.+)/i
+      );
+
+      explanation = expMatch ? expMatch[1].trim() :
+        'Periksa kembali kunci jawaban sebelum menyimpan kuis.';
+
+      parsed.push({
+        id: 'ai-' + Math.random().toString(36).slice(2, 9),
+        type: validOptions.length === 2 &&
+          /^(true|benar)$/i.test(validOptions[0])
+            ? 'tf' : 'mcq',
+        question,
+        options: validOptions,
+        answerIndex: answerIndex >= 0 &&
+          answerIndex < validOptions.length ? answerIndex : 0,
+        explanation,
+        needsVerification
+      });
+    }
   }
+
+  return parsed;
+}
 
   // Audio TTS (Mandarin zh-CN & TOEFL English en-US)
   function speakText(text, lang = 'zh-CN', rate = 0.92, pitch = 1.0) {
