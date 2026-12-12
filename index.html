@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#F472B6" />
+  <title>BIWACADEMY — Personal Learning Platform</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            candy: ['Fredoka', 'cursive', 'sans-serif'],
+            sans: ['Nunito', 'sans-serif']
+          },
+          colors: {
+            babyPink: '#FFE4EE',
+            strawberry: '#EC4899',
+            strawberryDark: '#DB2777',
+            softPink: '#FBCFE8',
+            blush: '#FFF0F6',
+            milky: '#FFFBFD',
+            lavender: '#EDE9FE',
+            lavenderText: '#7C3AED',
+            peach: '#FFEDD5',
+            cocoa: '#4A2545'
+          }
+        }
+      }
+    };
+  </script>
+  <link rel="stylesheet" href="./styles.css" />
+  <!-- Libraries: Supabase, PDF.js, Mammoth.js -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+</head>
+<body class="bg-blush text-cocoa font-sans antialiased selection:bg-softPink selection:text-cocoa">
+  <div id="app"></div>
+
+  <script src="./js/data.js"></script>
+  <script src="./js/services.js"></script>
+  <script src="./js/app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
